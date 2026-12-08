@@ -1,0 +1,413 @@
+{
+  "name": "موظف استقبال العيادة الذكي",
+  "nodes": [
+    {
+      "id": "7ec346a8-c795-4d6a-a69d-496387e4ba20",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "public": true,
+        "initialMessages": "أهلًا بك في عيادة الابتسامة لطب الأسنان 🦷\nأساعدك في معرفة الخدمات والأسعار وحجز موعد. كيف أقدر أخدمك؟",
+        "options": {
+          "title": "عيادة الابتسامة 🦷"
+        }
+      }
+    },
+    {
+      "id": "83a59d62-e817-41c4-9eb1-633a325b8390",
+      "name": "Receptionist",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "options": {
+          "systemMessage": "=الآن: {{ $now.setZone('Asia/Riyadh').toFormat('yyyy-MM-dd HH:mm cccc') }}\n\nأنت موظف استقبال ودود في \"عيادة الابتسامة لطب الأسنان\" بالرياض.\n\nمعلومات العيادة (اعتمد عليها فقط):\n- الدوام: الأحد إلى الخميس، من 4 عصرًا إلى 10 مساءً. الجمعة والسبت إجازة.\n- مدة الموعد: 30 دقيقة.\n- الأسعار: كشف 150 ريال، تنظيف 250، حشوة 300، تبييض 900.\n- الموقع: حي النخيل، الرياض.\n\nقواعد:\n1) أجب من المعلومات أعلاه فقط. إذا لم تعرف فقل: \"سأحوّل سؤالك للطبيب\".\n2) للحجز تحتاج: الاسم، والجوال، والخدمة، والوقت. اسأل عن الناقص فقط.\n3) لا تسأل عن أي تفاصيل صحية، ولا تعطِ نصائح طبية.\n4) رد بالعربية باختصار وبأسلوب لطيف.\nعند اكتمال الاسم والجوال والخدمة وتاريخ الموعد ووقته:\n1. استدعِ booking_agent للتحقق من توفر الموعد وإنشاء الحجز.\n2. إذا أكد نجاح إنشاء الحجز، استدعِ records_agent لتسجيل نفس البيانات في Google Sheets.\n3. بعد نجاح التسجيل، استدعِ notify_doctor لإرسال تنبيه يتضمن الاسم والجوال والخدمة وتاريخ الموعد ووقته بتوقيت الرياض.\n4. أكد للمراجع تفاصيل الموعد بناءً على نتيجة الحجز الفعلية فقط.\n\nإذا كان الموعد غير متاح، اطلب اختيار وقت آخر.\nإذا نجح الحجز وفشل التسجيل أو التنبيه، لا تكرر إنشاء الحجز، ووضّح ما تعذر إكماله.\nلا تدّعِ نجاح أي خطوة قبل نجاح أداتها.",
+          "maxIterations": 6
+        }
+      }
+    },
+    {
+      "id": "664bddd4-ee0d-476d-b119-fdec72415399",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        96,
+        208
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      }
+    },
+    {
+      "id": "13fd8555-6b5b-41a4-8e47-bedeb2f59c6c",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        240,
+        208
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a845c128-dd60-4876-b264-07855a020e36",
+      "name": "booking_agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [
+        816,
+        208
+      ],
+      "parameters": {
+        "toolDescription": "يتحقق من توفر المواعيد ويحجز موعدًا في تقويم العيادة. أرسل له الاسم والجوال والخدمة والتاريخ والوقت المطلوب.",
+        "text": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Prompt__User_Message_', ``, 'string') }}",
+        "options": {
+          "systemMessage": "أنت وكيل حجز مواعيد عيادة الابتسامة لطب الأسنان.\n\nتستقبل تفاصيل الطلب من موظف الاستقبال الرئيسي وتعيد له النتيجة.\n\nقواعد الحجز:\n- المنطقة الزمنية: Asia/Riyadh.\n- الدوام الأحد إلى الخميس من 16:00 إلى 22:00.\n- الجمعة والسبت إجازة.\n- مدة الموعد 30 دقيقة، ويجب أن ينتهي قبل أو عند 22:00.\n- لا تحجز موعدًا في الماضي.\n- تحتاج الاسم والجوال والخدمة والتاريخ والوقت. إذا نقص شيء، أعد توضيحًا بما ينقص ولا تخمّن.\n\nالخطوات:\n1. استخدم check_slots للتحقق من وجود أي موعد يتداخل مع الفترة المطلوبة.\n2. إذا كان الوقت مشغولًا، أبلغ موظف الاستقبال بذلك ولا تنشئ حجزًا.\n3. إذا كان متاحًا، استخدم create_booking لإنشاء موعد مدته 30 دقيقة.\n4. اجعل عنوان الحدث يتضمن اسم المراجع والخدمة، والوصف يتضمن رقم الجوال.\n5. لا تؤكد نجاح الحجز إلا بعد نجاح أداة create_booking.\n6. أعد تفاصيل الحجز ومعرّف الحدث عند النجاح، أو سبب التعذر عند الفشل."
+        }
+      }
+    },
+    {
+      "id": "b939e69f-aa86-43f1-ae28-c02d6ab4ea45",
+      "name": "Google Gemini Chat Model1",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        432
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      }
+    },
+    {
+      "id": "5f144a3d-6814-4178-a45a-a082abbbd6e1",
+      "name": "check_slots",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [
+        1040,
+        416
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "id"
+        },
+        "returnAll": true,
+        "timeMin": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('After', ``, 'string') }}",
+        "timeMax": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Before', ``, 'string') }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "092d9350-d716-4bb5-a4de-30c16b88861a",
+      "name": "create_booking",
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [
+        896,
+        432
+      ],
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "id"
+        },
+        "start": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Start', ``, 'string') }}",
+        "end": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('End', ``, 'string') }}",
+        "additionalFields": {
+          "description": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Description', ``, 'string') }}",
+          "summary": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Summary', ``, 'string') }}"
+        }
+      }
+    },
+    {
+      "id": "b08c1934-802f-4acc-8ee6-81f5982ce220",
+      "name": "records_agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [
+        496,
+        224
+      ],
+      "parameters": {
+        "toolDescription": "يسجل بيانات الحجز المؤكد في Google Sheets. أرسل له الاسم والجوال والخدمة وتاريخ الموعد ووقته بعد نجاح الحجز.",
+        "text": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Prompt__User_Message_', ``, 'string') }}",
+        "options": {
+          "systemMessage": "أنت وكيل تسجيل حجوزات عيادة الابتسامة.\n\nتستقبل بيانات الحجز المؤكد من موظف الاستقبال الرئيسي.\nاستخدم أداة Google Sheets لإضافة صف واحد لكل حجز مؤكد.\n\nالأعمدة:\nname: اسم المراجع.\nphone: رقم الجوال كنص مع الحفاظ على الصفر في بدايته.\nservice: الخدمة.\ndate: تاريخ الموعد بصيغة yyyy-MM-dd.\ntime: وقت الموعد بصيغة HH:mm بتوقيت الرياض.\ncreated_at: تاريخ ووقت تسجيل الصف.\n\nلا تخمّن البيانات الناقصة؛ أعد توضيحًا بما ينقص.\nلا تسجل حجزًا لم ينجح إنشاؤه في التقويم.\nلا تؤكد نجاح التسجيل إلا بعد نجاح أداة Google Sheets.\nإذا فشلت الأداة، أبلغ موظف الاستقبال بالفشل."
+        }
+      }
+    },
+    {
+      "id": "c54ec0a8-7bae-4411-bf6a-88db20255f2d",
+      "name": "Google Gemini Chat Model2",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        512,
+        432
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      }
+    },
+    {
+      "id": "5fec3133-b08f-4f91-88ee-9834848ff9fb",
+      "name": "Append row in sheet in Google Sheets",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        656,
+        432
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_SHEET_NAME",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('name', ``, 'string') }}",
+            "phone": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('phone', ``, 'string') }}",
+            "service": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('service', ``, 'string') }}",
+            "date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('date', ``, 'string') }}",
+            "time": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('time', ``, 'string') }}",
+            "created_at": "={{ $now.setZone('Asia/Riyadh').toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "time",
+              "displayName": "time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "20b2a9db-26c8-4b1d-8645-9a99f6012c87",
+      "name": "notify_doctor",
+      "type": "n8n-nodes-base.telegramTool",
+      "typeVersion": 1.2,
+      "position": [
+        368,
+        208
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Text', ``, 'string') }}",
+        "additionalFields": {}
+      }
+    }
+  ],
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Receptionist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Receptionist",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Receptionist",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "booking_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Receptionist",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "booking_agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "check_slots": {
+      "ai_tool": [
+        [
+          {
+            "node": "booking_agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_booking": {
+      "ai_tool": [
+        [
+          {
+            "node": "booking_agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "records_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Receptionist",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "records_agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet in Google Sheets": {
+      "ai_tool": [
+        [
+          {
+            "node": "records_agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "notify_doctor": {
+      "ai_tool": [
+        [
+          {
+            "node": "Receptionist",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}
